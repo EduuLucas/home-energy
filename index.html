@@ -30,6 +30,7 @@
   /* Cabeçalho e filtros */
   header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-end; justify-content:space-between; margin-bottom:16px; }
   h1 { font-size:20px; margin:0; }
+  .cloud-note { margin:0 0 12px; padding:10px 14px; border:1px dashed var(--warning); border-radius:8px; color:var(--ink-2); font-size:13px; line-height:1.5; }
   .sobre { margin-top:28px; padding:20px 22px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--ink-2); font-size:14px; line-height:1.6; }
   .sobre h2 { color:var(--ink); font-size:16px; margin:0 0 8px; }
   .sobre h3 { color:var(--ink); font-size:14px; margin:16px 0 4px; }
@@ -111,6 +112,7 @@
     </div>
   </header>
 
+  <p class="cloud-note" id="cloud-note" hidden></p>
   <section class="kpis" id="kpis"></section>
 
   <section class="panel" id="overview">
@@ -173,6 +175,37 @@ function parseCsv(text) {
     o.current = o.current_a ? +o.current_a : null;
     return o;
   }).filter(o => !isNaN(o.t) && o.device);
+}
+
+// A nuvem da Tuya só informa quando o valor muda. Entre dois eventos conhecidos, o valor continua o mesmo:
+// repete a cada 60 s (no máximo por 2 h), para o gráfico e o kWh tratarem esse trecho como uma série contínua.
+// Depois do último evento não se repete nada: sem leitura nova, a tomada não aparece como ligada.
+function expandCloud(rows) {
+  const STEP = 60000, MAX_FILL = 2 * 3600000;
+  const byDev = new Map();
+  for (const r of rows) (byDev.get(r.device) || byDev.set(r.device, []).get(r.device)).push(r);
+  const extra = [];
+  for (const list of byDev.values()) {
+    list.sort((a, b) => a.t - b.t);
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i], b = list[i + 1];
+      if (a.origem !== "nuvem" || !a.online) continue;
+      const until = Math.min(b.t, a.t + MAX_FILL);
+      for (let t = a.t + STEP; t < until; t += STEP) extra.push({ ...a, t, timestamp: new Date(t).toISOString(), filled: true });
+    }
+  }
+  return rows.concat(extra).sort((a, b) => a.t - b.t);
+}
+
+// Trechos da janela que vêm da nuvem: [[início, fim], ...], juntando os que estão a menos de 5 min um do outro.
+function cloudRanges(rows) {
+  const ts = rows.filter(r => r.origem === "nuvem").map(r => r.t).sort((a, b) => a - b);
+  const out = [];
+  for (const t of ts) {
+    const last = out[out.length - 1];
+    if (last && t - last[1] <= 300000) last[1] = t; else out.push([t, t]);
+  }
+  return out;
 }
 
 // Energia (kWh) integrando a potência entre leituras consecutivas.
@@ -424,10 +457,22 @@ function drawChart(el, opt) {
 }
 
 // ---------- Ciclo ----------
+function renderCloudNote(m) {
+  const faixas = cloudRanges(state.rows.filter(r => r.t >= m.start && r.t <= m.end));
+  const el = $("cloud-note");
+  el.hidden = faixas.length === 0;
+  if (!faixas.length) return;
+  const hora = t => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const lista = faixas.slice(-4).map(([a, b]) => `${hora(a)}–${hora(b)}`).join("; ");
+  el.textContent = `Parte do período vem do histórico da nuvem da Tuya (o coletor local estava parado): ${lista}. ` +
+    "A nuvem só informa quando o valor muda; entre dois eventos o valor mostrado é repetido, então o detalhe é menor e kWh é uma estimativa.";
+}
+
 function render() {
   const m = compute();
   state.model = m;
   if (!state.hover.id) $("tooltip").hidden = true;
+  renderCloudNote(m);
   renderKpis(m);
   renderLegend(m);
   drawChart($("chart-total"), { id: "total", model: m, series: m.devices, stacked: true, height: 260, xticks: 5 });
@@ -457,7 +502,7 @@ async function load() {
     }
     const res = await fetch(`api/readings?minutes=${state.minutes}&_=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) throw new Error(res.status);
-    state.rows = parseCsv(await res.text());
+    state.rows = expandCloud(parseCsv(await res.text()));
   } catch (err) {
     $("updated").textContent = "Não foi possível falar com o servidor. Rode: python3 server.py e abra http://localhost:8000";
     return;

@@ -8,3 +8,4 @@ data/
 .env
 __pycache__/
 coletor.log
+tinytuya.json

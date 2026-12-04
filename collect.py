@@ -33,7 +33,7 @@ INGEST_URL = os.environ.get("INGEST_URL", "")
 INGEST_TOKEN = os.environ.get("INGEST_TOKEN", "")
 CHUNK = 500
 MAX_PENDING = 50_000  # ~ 1 mês de 2 tomadas a cada 60 s; passando disso descarta as mais antigas
-FIELDS = ["timestamp", "device", "online", "power_w", "voltage_v", "current_a"]
+FIELDS = ["timestamp", "device", "online", "power_w", "voltage_v", "current_a", "origem"]
 
 
 def ensure_header():
@@ -78,8 +78,9 @@ def post_rows(rows):
 
 def to_json_row(row):
     """CSV/lista -> linha do envio (números de verdade, vazio continua vazio)."""
-    ts, name, online, *medidas = row
-    return [ts, name, int(online)] + [float(m) if m not in ("", None) else "" for m in medidas]
+    ts, name, online, *medidas = (list(row) + [""] * 7)[:7]
+    origem = medidas.pop()
+    return [ts, name, int(online)] + [float(m) if m not in ("", None) else "" for m in medidas] + [origem]
 
 
 def push_pending(new_rows):

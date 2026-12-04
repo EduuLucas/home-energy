@@ -36,7 +36,7 @@ INGEST_TOKEN = os.environ.get("INGEST_TOKEN", "")
 MAX_BODY = 1024 * 1024
 MAX_ROWS = 2000
 WRITE_LOCK = threading.Lock()
-HEADER = b"timestamp,device,online,power_w,voltage_v,current_a"
+HEADER = b"timestamp,device,online,power_w,voltage_v,current_a,origem"  # origem: vazio = coletor local; "nuvem" = histórico da Tuya
 DEFAULT_MINUTES = 5
 MAX_MINUTES = 7 * 24 * 60
 PORT = int(os.environ.get("PORT", 8000))
@@ -108,9 +108,12 @@ def validate_rows(payload):
         return None, f"envie de 1 a {MAX_ROWS} linhas em 'rows'"
     clean = []
     for r in rows:
-        if not isinstance(r, list) or len(r) != 6:
-            return None, "cada linha tem 6 campos: timestamp, device, online, power_w, voltage_v, current_a"
+        if not isinstance(r, list) or len(r) not in (6, 7):
+            return None, "cada linha tem 6 campos (timestamp, device, online, power_w, voltage_v, current_a) e, opcional, origem"
         ts, name, online, *medidas = r
+        origem = medidas.pop() if len(medidas) == 4 else ""
+        if origem not in ("", "nuvem"):
+            return None, "origem deve ser vazia ou 'nuvem'"
         try:
             dt.datetime.fromisoformat(ts)
         except (TypeError, ValueError):
@@ -122,19 +125,47 @@ def validate_rows(payload):
         for m in medidas:
             if m not in ("", None) and (isinstance(m, bool) or not isinstance(m, (int, float))):
                 return None, "medidas devem ser número ou vazio"
-        clean.append([ts, name.strip(), online] + ["" if m is None else m for m in medidas])
+        clean.append([ts, name.strip(), online] + ["" if m is None else m for m in medidas] + [origem])
     return clean, None
+
+
+def merge_rows(rows, path=None):
+    """Junta linhas ao CSV mantendo tudo em ordem de tempo e sem repetir (timestamp, tomada, origem).
+
+    O servidor lê o arquivo de trás para a frente e depende dessa ordem; por isso histórico
+    (que chega "do passado") reescreve o arquivo inteiro, de forma atômica.
+    """
+    path = path or CSV_PATH
+    todas = {}
+    if path.exists():
+        with path.open(newline="", encoding="utf-8") as f:
+            for r in csv.reader(f):
+                if len(r) >= 2 and r[0] != "timestamp":
+                    r = (r + [""] * 7)[:7]
+                    todas[(r[0], r[1], r[6])] = r
+    for r in rows:
+        r = [str(c) for c in r]
+        todas[(r[0], r[1], r[6])] = r
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(HEADER.decode().split(","))
+        w.writerows(sorted(todas.values(), key=lambda r: (r[0], r[1], r[6])))
+    tmp.replace(path)
 
 
 def append_rows(rows):
     with WRITE_LOCK:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        novo = not CSV_PATH.exists()
-        with CSV_PATH.open("a", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            if novo:
-                w.writerow(HEADER.decode().split(","))
-            w.writerows(rows)
+        if any(r[6] == "nuvem" for r in rows):
+            merge_rows(rows)
+        else:
+            novo = not CSV_PATH.exists()
+            with CSV_PATH.open("a", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                if novo:
+                    w.writerow(HEADER.decode().split(","))
+                w.writerows(rows)
         known = device_names()
         extra = [n for n in dict.fromkeys(r[1] for r in rows) if n not in known]
         if extra and not CONFIG_PATH.exists():
