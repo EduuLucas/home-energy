@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copie para ~/Library/LaunchAgents/dev.dudxs.energia-coletor.plist, troque o TOKEN e rode:
+     launchctl load ~/Library/LaunchAgents/dev.dudxs.energia-coletor.plist
+     Este arquivo com o token real NÃO deve ir para o git. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.dudxs.energia-coletor</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/dudxs/energia-tomadas/collect.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/dudxs/energia-tomadas</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>INGEST_URL</key><string>https://energy.dudxs.dev/api/ingest</string>
+    <key>INGEST_TOKEN</key><string>COLE-O-TOKEN-AQUI</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>/Users/dudxs/energia-tomadas/coletor.log</string>
+</dict>
+</plist>

@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumo das tomadas</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,.10);
+    --accent: #338ced;
+    --good: #0aac23;
+    --warning: #fbb315;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--page); color:var(--ink); }
+  .wrap { max-width:1280px; margin:0 auto; padding:20px 24px 32px; }
+
+  /* Cabeçalho e filtros */
+  header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-end; justify-content:space-between; margin-bottom:16px; }
+  h1 { font-size:20px; margin:0; }
+  .updated { color:var(--ink-2); font-size:13px; margin-top:4px; }
+  .ranges { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .ranges button { background:var(--surface); color:var(--ink); border:1px solid var(--border); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; }
+  .ranges button:hover { border-color:var(--axis); }
+  .ranges button.on { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .custom { color:var(--ink-2); font-size:13px; display:flex; gap:6px; align-items:center; margin-left:6px; }
+  .custom input { width:72px; background:var(--surface); color:var(--ink); border:1px solid var(--border); border-radius:6px; padding:6px; font:inherit; }
+
+  /* KPIs gerais */
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:16px; }
+  .kpi { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+  .label { color:var(--ink-2); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .value { font-size:28px; font-weight:600; margin-top:6px; }
+  .unit { font-size:14px; color:var(--ink-2); margin-left:4px; font-weight:400; }
+  .sub { color:var(--ink-2); font-size:12px; margin-top:4px; }
+
+  /* Painéis */
+  .panel { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .panel-head { display:flex; flex-wrap:wrap; gap:8px 16px; justify-content:space-between; align-items:baseline; margin-bottom:8px; }
+  h2 { font-size:15px; margin:0; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:13px; color:var(--ink-2); }
+  .legend span, .dev-name { display:inline-flex; align-items:center; gap:6px; }
+  .swatch { width:10px; height:10px; border-radius:3px; flex:none; }
+
+  /* Lista de tomadas */
+  .list { display:flex; flex-direction:column; }
+  .dev { display:grid; grid-template-columns:minmax(260px, 1fr) 2fr; gap:16px; padding:16px 0; border-top:1px solid var(--grid); }
+  .dev:first-child { border-top:none; padding-top:4px; }
+  .dev-name { font-size:15px; font-weight:600; }
+  .status { font-size:12px; margin-top:4px; }
+  .status.on { color:var(--good); }
+  .status.off { color:var(--warning); }
+  .dev-power { font-size:26px; font-weight:600; margin:8px 0 10px; }
+  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px 12px; margin:0; }
+  .metrics dt { color:var(--ink-2); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .metrics dd { margin:2px 0 0; font-size:14px; font-variant-numeric:tabular-nums; }
+  @media (max-width: 720px) { .dev { grid-template-columns:1fr; } }
+
+  /* Gráficos */
+  .chart { width:100%; position:relative; }
+  .chart svg { display:block; overflow:visible; }
+  .chart .tick { fill:var(--ink-2); font-size:11px; font-variant-numeric:tabular-nums; }
+  .chart .gridline { stroke:var(--grid); stroke-width:1; }
+  .chart .baseline { stroke:var(--axis); stroke-width:1; }
+  .chart .band { stroke:var(--surface); stroke-width:2; stroke-linejoin:round; }
+  .chart .line { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .chart .cross { stroke:var(--ink-2); stroke-width:1; stroke-dasharray:3 3; }
+  .chart .dot { stroke:var(--surface); stroke-width:2; }
+  .chart .hit { fill:transparent; cursor:crosshair; }
+  .empty { padding:32px; color:var(--ink-2); text-align:center; font-size:14px; }
+
+  .tooltip { position:fixed; pointer-events:none; z-index:10; background:#262626; border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:12px; min-width:160px; box-shadow:0 4px 16px rgba(0,0,0,.4); }
+  .tooltip .tt-time { color:var(--ink-2); margin-bottom:6px; }
+  .tooltip .tt-row { display:flex; align-items:center; gap:6px; justify-content:space-between; margin-top:3px; }
+  .tooltip .tt-row b { font-weight:600; font-variant-numeric:tabular-nums; margin-left:12px; }
+  .tooltip .tt-total { border-top:1px solid var(--grid); margin-top:6px; padding-top:5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Consumo das tomadas</h1>
+      <div class="updated" id="updated">Carregando...</div>
+    </div>
+    <div class="ranges" id="ranges">
+      <button data-min="5" class="on">5 min</button>
+      <button data-min="15">15 min</button>
+      <button data-min="60">1 h</button>
+      <button data-min="360">6 h</button>
+      <button data-min="1440">24 h</button>
+      <button data-min="10080">7 dias</button>
+      <label class="custom">últimos <input id="custom" type="number" min="1" max="10080" placeholder="min"> min
+        <button id="apply" type="button">aplicar</button></label>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="panel" id="overview">
+    <div class="panel-head">
+      <h2>Uso geral (potência empilhada por tomada)</h2>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="chart" id="chart-total"></div>
+  </section>
+
+  <section class="panel" id="devices">
+    <div class="panel-head"><h2>Tomadas</h2></div>
+    <div class="list" id="list"></div>
+  </section>
+</div>
+<div class="tooltip" id="tooltip" hidden></div>
+
+<script>
+// Cores categóricas fixas (validadas para fundo escuro), atribuídas pela ordem do config.json.
+const COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+const REFRESH_MS = 5000;   // recarrega a cada 5 s
+const STALE_MS = 30000;    // sem leitura há 30 s = offline
+const MAX_POINTS = 240;    // pontos por gráfico (janelas longas são agrupadas em médias)
+
+const state = { rows: [], devices: [], minutes: 5, hover: {}, model: null };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function fmt(n, d = 1) {
+  return n == null || isNaN(n) ? "—" : n.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+function colorOf(name) {
+  const i = state.devices.indexOf(name);
+  return i >= 0 && i < COLORS.length ? COLORS[i] : "#9c9c9c";
+}
+
+// CSV gerado pelo collect.py (campos sem vírgula).
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/);
+  const head = lines.shift().split(",");
+  return lines.map(l => {
+    const v = l.split(",");
+    const o = {};
+    head.forEach((h, i) => o[h] = v[i]);
+    o.t = new Date(o.timestamp).getTime();
+    o.online = o.online === "1";
+    o.power = o.power_w ? +o.power_w : null;
+    o.voltage = o.voltage_v ? +o.voltage_v : null;
+    o.current = o.current_a ? +o.current_a : null;
+    return o;
+  }).filter(o => !isNaN(o.t) && o.device);
+}
+
+// Energia (kWh) integrando a potência entre leituras consecutivas.
+// Intervalos maiores que 10 min (coleta parada) não são contados.
+function energyKwh(samples) {
+  let kwh = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (a.power == null || b.power == null) continue;
+    const dtH = (b.t - a.t) / 3600000;
+    if (dtH <= 0 || dtH > 1 / 6) continue;
+    kwh += ((a.power + b.power) / 2) * dtH / 1000;
+  }
+  return kwh;
+}
+
+// Monta tudo o que a página mostra a partir das leituras da janela.
+function compute() {
+  const windowMs = state.minutes * 60000;
+  const end = Date.now(), start = end - windowMs;
+  const step = Math.max(5000, Math.ceil(windowMs / MAX_POINTS / 5000) * 5000);
+  const n = Math.max(1, Math.ceil(windowMs / step));
+  const times = Array.from({ length: n }, (_, i) => start + (i + 0.5) * step);
+
+  const names = [...state.devices];
+  for (const r of state.rows) if (!names.includes(r.device)) names.push(r.device);
+  const byDev = new Map(names.map(name => [name, []]));
+  for (const r of state.rows) byDev.get(r.device).push(r);
+
+  const devices = names.map(name => {
+    const rows = byDev.get(name);
+    const sum = new Array(n).fill(0), cnt = new Array(n).fill(0);
+    let peak = null;
+    for (const r of rows) {
+      if (r.power == null) continue;
+      const i = Math.min(n - 1, Math.floor((r.t - start) / step));
+      if (i < 0) continue;
+      sum[i] += r.power; cnt[i]++;
+      if (peak == null || r.power > peak) peak = r.power;
+    }
+    const last = rows.length ? rows[rows.length - 1] : null;
+    const online = !!(last && last.online && end - last.t < STALE_MS);
+    const values = sum.map((s, i) => cnt[i] ? s / cnt[i] : null);
+    // O ciclo de leitura passa um pouco de 5 s, então às vezes um intervalo fica vazio.
+    // Lacunas de até 30 s repetem o último valor; lacunas maiores (coleta parada) ficam em branco.
+    const maxGap = Math.floor(STALE_MS / step);
+    for (let i = 1, prev = values[0] != null ? 0 : -1; i < n; i++) {
+      if (values[i] == null) continue;
+      if (prev >= 0 && i - prev - 1 <= maxGap) for (let k = prev + 1; k < i; k++) values[k] = values[prev];
+      prev = i;
+    }
+    return { name, color: colorOf(name), last, online, peak, values, kwh: energyKwh(rows) };
+  });
+
+  // Potência total por leitura (todas as tomadas são lidas no mesmo instante).
+  const totals = new Map();
+  for (const r of state.rows) if (r.power != null) totals.set(r.t, (totals.get(r.t) || 0) + r.power);
+  let tSum = 0, tPeak = null, tPeakAt = null;
+  for (const [t, v] of totals) { tSum += v; if (tPeak == null || v > tPeak) { tPeak = v; tPeakAt = t; } }
+
+  const kwh = devices.reduce((a, d) => a + d.kwh, 0);
+  devices.forEach(d => d.share = kwh > 0 ? d.kwh / kwh * 100 : null);
+  const lastT = state.rows.length ? state.rows[state.rows.length - 1].t : null;
+  return {
+    start, end: start + n * step, step, times, devices, kwh, lastT,
+    now: devices.reduce((a, d) => a + (d.online && d.last.power != null ? d.last.power : 0), 0),
+    avg: totals.size ? tSum / totals.size : null,
+    peak: tPeak, peakAt: tPeakAt,
+    online: devices.filter(d => d.online).length,
+  };
+}
+
+function windowLabel() {
+  const m = state.minutes;
+  if (m >= 1440 && m % 1440 === 0) return m === 1440 ? "1 dia" : `${m / 1440} dias`;
+  if (m >= 60 && m % 60 === 0) return `${m / 60} h`;
+  return `${m} min`;
+}
+
+function timeLabel(t, withDate) {
+  const o = withDate ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }
+    : state.minutes <= 15 ? { hour: "2-digit", minute: "2-digit", second: "2-digit" }
+    : { hour: "2-digit", minute: "2-digit" };
+  return new Date(t).toLocaleString("pt-BR", o);
+}
+
+// ---------- Topo: KPIs gerais ----------
+function renderKpis(m) {
+  const kpi = (id, label, value, unit, sub) =>
+    `<div class="kpi" id="${id}"><div class="label">${label}</div>
+      <div class="value">${value}<span class="unit">${unit}</span></div>
+      <div class="sub">${sub}</div></div>`;
+  $("kpis").innerHTML = [
+    kpi("kpi-now", "Potência agora", fmt(m.now, 1), "W", "soma das tomadas online"),
+    kpi("kpi-energy", "Energia no período", fmt(m.kwh, 3), "kWh", `últimos ${windowLabel()}`),
+    kpi("kpi-avg", "Potência média", fmt(m.avg, 1), "W", "média do total no período"),
+    kpi("kpi-peak", "Pico no período", fmt(m.peak, 1), "W", m.peakAt ? `às ${timeLabel(m.peakAt, state.minutes > 1440)}` : "—"),
+    kpi("kpi-online", "Tomadas online", `${m.online}/${m.devices.length}`, "", m.online === m.devices.length ? "todas respondendo" : "verifique as offline"),
+  ].join("");
+  $("updated").textContent = m.lastT
+    ? `Última leitura: ${new Date(m.lastT).toLocaleString("pt-BR")} · atualiza a cada 5 s`
+    : `Sem leituras nos últimos ${windowLabel()}. Verifique se o collect.py está rodando.`;
+}
+
+function renderLegend(m) {
+  $("legend").innerHTML = m.devices.map(d =>
+    `<span><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</span>`).join("");
+}
+
+// ---------- Lista de tomadas ----------
+function renderList(m) {
+  $("list").innerHTML = m.devices.map((d, i) => {
+    const on = d.online;
+    return `<article class="dev" id="dev-${i}">
+      <div>
+        <div class="dev-name"><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</div>
+        <div class="status ${on ? "on" : "off"}">${on ? "● online" : "▲ offline"}</div>
+        <div class="dev-power">${on ? fmt(d.last.power, 1) : "—"}<span class="unit">W</span></div>
+        <dl class="metrics">
+          <div><dt>Tensão</dt><dd>${on ? fmt(d.last.voltage, 1) : "—"} V</dd></div>
+          <div><dt>Corrente</dt><dd>${on ? fmt(d.last.current, 3) : "—"} A</dd></div>
+          <div><dt>Energia</dt><dd>${fmt(d.kwh, 3)} kWh</dd></div>
+          <div><dt>Participação</dt><dd>${fmt(d.share, 1)} %</dd></div>
+          <div><dt>Pico</dt><dd>${fmt(d.peak, 1)} W</dd></div>
+        </dl>
+      </div>
+      <div class="chart" id="chart-dev-${i}"></div>
+    </article>`;
+  }).join("");
+  m.devices.forEach((d, i) =>
+    drawChart($(`chart-dev-${i}`), { id: `dev-${i}`, model: m, series: [d], stacked: false, height: 150, xticks: 3 }));
+}
+
+// ---------- Gráfico (SVG) ----------
+function niceScale(max) {
+  if (!(max > 0)) max = 10;
+  const raw = max / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= raw);
+  const top = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = 0; v <= top + step / 1000; v += step) ticks.push(v);
+  return { top, ticks, decimals: step < 1 ? 1 : 0 };
+}
+
+function runs(mask) {
+  const out = []; let cur = null;
+  mask.forEach((ok, i) => { if (ok) (cur ||= []).push(i); else if (cur) { out.push(cur); cur = null; } });
+  if (cur) out.push(cur);
+  return out;
+}
+
+function drawChart(el, opt) {
+  const { model: m, series, stacked } = opt;
+  const W = Math.max(240, el.clientWidth), H = opt.height;
+  const M = { l: 52, r: 12, t: 10, b: 24 };
+  const iw = W - M.l - M.r, ih = H - M.t - M.b;
+  const n = m.times.length;
+
+  // Base e topo de cada série (empilhadas no gráfico geral).
+  const valid = m.times.map((_, i) => series.some(s => s.values[i] != null));
+  let lower = new Array(n).fill(0);
+  const layers = series.map(s => {
+    const lo = stacked ? lower : new Array(n).fill(0);
+    const hi = s.values.map((v, i) => lo[i] + (v ?? 0));
+    if (stacked) lower = hi;
+    return { s, lo, hi };
+  });
+  let ymax = 0;
+  for (const L of layers) for (let i = 0; i < n; i++) if (valid[i] && L.hi[i] > ymax) ymax = L.hi[i];
+  const sc = niceScale(ymax);
+  const x = t => M.l + (t - m.start) / (m.end - m.start) * iw;
+  const y = v => M.t + ih - v / sc.top * ih;
+
+  if (!valid.some(Boolean)) {
+    el.innerHTML = `<div class="empty">Sem dados nos últimos ${windowLabel()}.</div>`;
+    return;
+  }
+
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Potência ao longo do tempo">`;
+  for (const v of sc.ticks) {
+    svg += `<line class="${v === 0 ? "baseline" : "gridline"}" x1="${M.l}" x2="${W - M.r}" y1="${y(v)}" y2="${y(v)}"/>`;
+    svg += `<text class="tick" x="${M.l - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v, sc.decimals)} W</text>`;
+  }
+  const xt = opt.xticks || 5, withDate = state.minutes > 1440;
+  for (let k = 0; k < xt; k++) {
+    const t = m.start + (m.end - m.start) * k / (xt - 1);
+    const anchor = k === 0 ? "start" : k === xt - 1 ? "end" : "middle";
+    svg += `<text class="tick" x="${x(t)}" y="${H - 6}" text-anchor="${anchor}">${timeLabel(t, withDate)}</text>`;
+  }
+
+  const pt = (i, arr) => `${x(m.times[i]).toFixed(1)},${y(arr[i]).toFixed(1)}`;
+  for (const L of layers) {
+    const mask = stacked ? valid : L.s.values.map(v => v != null);
+    for (const r of runs(mask)) {
+      const top = r.map(i => pt(i, L.hi)).join(" L");
+      const bottom = r.slice().reverse().map(i => pt(i, L.lo)).join(" L");
+      if (stacked) {
+        svg += `<path class="band" fill="${L.s.color}" d="M${top} L${bottom} Z"/>`;
+      } else {
+        svg += `<path fill="${L.s.color}" fill-opacity=".14" d="M${top} L${bottom} Z"/>`;
+        svg += r.length > 1
+          ? `<path class="line" stroke="${L.s.color}" d="M${top}"/>`
+          : `<circle class="dot" r="4" fill="${L.s.color}" cx="${x(m.times[r[0]])}" cy="${y(L.hi[r[0]])}"/>`;
+      }
+    }
+  }
+  svg += `<g class="hover"></g><rect class="hit" x="${M.l}" y="${M.t}" width="${iw}" height="${ih}"/></svg>`;
+  el.innerHTML = svg;
+
+  const g = el.querySelector(".hover"), hit = el.querySelector(".hit");
+  const nearest = t => {
+    const c = Math.max(0, Math.min(n - 1, Math.round((t - m.start) / m.step - 0.5)));
+    for (let d = 0; d < n; d++) {
+      if (c - d >= 0 && valid[c - d]) return c - d;
+      if (c + d < n && valid[c + d]) return c + d;
+    }
+    return -1;
+  };
+  const show = (t, cx, cy) => {
+    const i = nearest(t);
+    if (i < 0) return hide();
+    const px = x(m.times[i]);
+    g.innerHTML = `<line class="cross" x1="${px}" x2="${px}" y1="${M.t}" y2="${M.t + ih}"/>` +
+      layers.filter(L => L.s.values[i] != null)
+        .map(L => `<circle class="dot" r="4.5" fill="${L.s.color}" cx="${px}" cy="${y(L.hi[i])}"/>`).join("");
+    const rows = series.map(s =>
+      `<div class="tt-row"><span class="dev-name"><i class="swatch" style="background:${s.color}"></i>${esc(s.name)}</span><b>${fmt(s.values[i], 1)} W</b></div>`).join("");
+    const total = stacked
+      ? `<div class="tt-row tt-total"><span>Total</span><b>${fmt(layers[layers.length - 1].hi[i], 1)} W</b></div>` : "";
+    const avgNote = m.step > 5000 ? " (média)" : "";
+    const tt = $("tooltip");
+    tt.innerHTML = `<div class="tt-time">${timeLabel(m.times[i], true)}${avgNote}</div>${rows}${total}`;
+    tt.hidden = false;
+    if (cx == null) { const b = el.getBoundingClientRect(); cx = b.left + px; cy = b.top + M.t; }
+    const w = tt.offsetWidth, h = tt.offsetHeight;
+    tt.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, cx + 14)) + "px";
+    tt.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, cy - h - 10)) + "px";
+  };
+  const hide = () => { g.innerHTML = ""; $("tooltip").hidden = true; };
+  const tAt = ev => m.start + (ev.clientX - el.getBoundingClientRect().left - M.l) / iw * (m.end - m.start);
+
+  hit.addEventListener("pointermove", ev => {
+    state.hover = { id: opt.id, t: tAt(ev), cx: ev.clientX, cy: ev.clientY };
+    show(state.hover.t, ev.clientX, ev.clientY);
+  });
+  hit.addEventListener("pointerleave", () => { state.hover = {}; hide(); });
+  // Mantém o tooltip aberto quando a página recarrega os dados a cada 5 s.
+  if (state.hover.id === opt.id) show(state.hover.t, state.hover.cx, state.hover.cy);
+}
+
+// ---------- Ciclo ----------
+function render() {
+  const m = compute();
+  state.model = m;
+  if (!state.hover.id) $("tooltip").hidden = true;
+  renderKpis(m);
+  renderLegend(m);
+  drawChart($("chart-total"), { id: "total", model: m, series: m.devices, stacked: true, height: 260, xticks: 5 });
+  renderList(m);
+}
+
+function setWindow(minutes) {
+  if (!minutes || minutes < 1) return;
+  state.minutes = Math.min(Math.round(minutes), 10080);
+  document.querySelectorAll("#ranges button[data-min]").forEach(b =>
+    b.classList.toggle("on", +b.dataset.min === state.minutes));
+  $("custom").value = "";
+  load();
+}
+$("ranges").addEventListener("click", e => { if (e.target.dataset.min) setWindow(+e.target.dataset.min); });
+$("apply").addEventListener("click", () => setWindow(+$("custom").value));
+$("custom").addEventListener("keydown", e => { if (e.key === "Enter") setWindow(+e.target.value); });
+
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+
+async function load() {
+  try {
+    if (!state.devices.length) {
+      const res = await fetch("api/devices", { cache: "no-store" });
+      if (res.ok) state.devices = await res.json();
+    }
+    const res = await fetch(`api/readings?minutes=${state.minutes}&_=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    state.rows = parseCsv(await res.text());
+  } catch (err) {
+    $("updated").textContent = "Não foi possível falar com o servidor. Rode: python3 server.py e abra http://localhost:8000";
+    return;
+  }
+  render();
+}
+load();
+setInterval(load, REFRESH_MS);
+</script>
+</body>
+</html>

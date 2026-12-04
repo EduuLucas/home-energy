@@ -1,0 +1,10 @@
+# Chaves das tomadas e dados: nunca vão para o git nem para a imagem
+config.json
+snapshot.json
+readings.csv
+pending.json
+devices.json
+data/
+.env
+__pycache__/
+coletor.log

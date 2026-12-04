@@ -1,0 +1,15 @@
+# Fica na VPS em /opt/energia/docker-compose.yml
+# O token do coletor fica em /opt/energia/.env (INGEST_TOKEN=...), criado à mão uma vez; nunca vai para o git.
+services:
+  energia:
+    image: ghcr.io/eduulucas/energia-tomadas:latest
+    container_name: energia
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data        # readings.csv fica aqui, fora do contêiner
+    networks: [web]
+
+networks:
+  web:
+    external: true
