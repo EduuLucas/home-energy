@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Consumo das tomadas</title>
+<title>Home Energy · Painel de consumo de energia das tomadas inteligentes</title>
+<meta name="description" content="Painel pessoal que mostra, em tempo real e no histórico, a potência, a tensão e a corrente medidas por tomadas inteligentes em uma casa, para acompanhar o consumo de energia dos aparelhos.">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Home Energy · Consumo de energia das tomadas inteligentes">
+<meta property="og:description" content="Painel pessoal de monitoramento do consumo de energia doméstico, com gráficos de potência, tensão e corrente por tomada.">
 <style>
   :root {
     color-scheme: dark;
@@ -25,6 +30,10 @@
   /* Cabeçalho e filtros */
   header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-end; justify-content:space-between; margin-bottom:16px; }
   h1 { font-size:20px; margin:0; }
+  .sobre { margin-top:28px; padding:20px 22px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--ink-2); font-size:14px; line-height:1.6; }
+  .sobre h2 { color:var(--ink); font-size:16px; margin:0 0 8px; }
+  .sobre h3 { color:var(--ink); font-size:14px; margin:16px 0 4px; }
+  .sobre p { margin:0 0 8px; max-width:78ch; }
   .updated { color:var(--ink-2); font-size:13px; margin-top:4px; }
   .ranges { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .ranges button { background:var(--surface); color:var(--ink); border:1px solid var(--border); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; }
@@ -87,7 +96,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Consumo das tomadas</h1>
+      <h1>Home Energy · Consumo das tomadas</h1>
       <div class="updated" id="updated">Carregando...</div>
     </div>
     <div class="ranges" id="ranges">
@@ -117,7 +126,17 @@
     <div class="list" id="list"></div>
   </section>
 </div>
-<div class="tooltip" id="tooltip" hidden></div>
+<div class="tooltip" id="tooltip" hidden>  <section class="sobre" aria-labelledby="sobre-titulo">
+    <h2 id="sobre-titulo">Sobre este painel</h2>
+    <p>O Home Energy é um projeto pessoal de monitoramento do consumo de energia elétrica de uma residência. Ele acompanha tomadas inteligentes com medição de energia e mostra, em gráficos que se atualizam a cada poucos segundos, quanto cada aparelho está consumindo.</p>
+    <h3>O que é exibido</h3>
+    <p>Para cada tomada, o painel mostra a potência instantânea (em watts), a tensão (em volts) e a corrente (em ampères), além do consumo acumulado no período escolhido e do estado da tomada (online ou offline). Os botões no topo trocam a janela de tempo, de 5 minutos a 7 dias.</p>
+    <h3>Como funciona</h3>
+    <p>Um pequeno programa em Python, executado dentro da casa, lê as medições das tomadas pela rede local e as envia a este servidor. O servidor guarda as leituras em um arquivo e as entrega à página, que desenha os gráficos no navegador. O código é aberto e está no repositório <em>home-energy</em>, no GitHub.</p>
+    <p>A página não pede cadastro, não usa cookies, não carrega rastreadores nem anúncios e não coleta dados de quem a visita.</p>
+  </section>
+  <noscript><p class="sobre">Esta página precisa de JavaScript para desenhar os gráficos de consumo.</p></noscript>
+</div>
 
 <script>
 // Cores categóricas fixas (validadas para fundo escuro), atribuídas pela ordem do config.json.
