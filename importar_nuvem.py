@@ -13,7 +13,7 @@ Uso:
     python3 importar_nuvem.py            # SIMULAÇÃO: mostra o que seria importado, não grava
     python3 importar_nuvem.py --gravar   # grava no readings.csv local e, se INGEST_URL e
                                          # INGEST_TOKEN estiverem definidos, envia ao servidor
-    --horas N                            # janela consultada (padrão 30; a nuvem guarda ~24)
+    --horas N                            # janela consultada (padrão 48; a nuvem guarda ~24)
 """
 import bisect
 import collections
@@ -70,7 +70,8 @@ def linhas_da_nuvem(nuvem, dev, ini_ms, fim_ms, escala):
     última tensão e corrente conhecidas. Também devolve pares (hora, potência) para conferir a escala."""
     resp = nuvem.getdevicelog(dev["id"], start=ini_ms, end=fim_ms, evtype="7", size=0, max_fetches=100)
     if not isinstance(resp, dict) or "result" not in resp:
-        print(f"  {dev['name']}: sem resposta útil (código {resp.get('code') if isinstance(resp, dict) else '?'})")
+        info = resp if isinstance(resp, dict) else {}
+        print(f"  {dev['name']}: sem resposta útil (código {info.get('code', '?')}: {info.get('msg') or info.get('Error') or resp})")
         return []
     eventos = sorted(
         (int(l["event_time"]), l["code"], l["value"]) for l in resp["result"].get("logs") or [] if l.get("code") in CODIGOS
@@ -93,7 +94,7 @@ def linhas_da_nuvem(nuvem, dev, ini_ms, fim_ms, escala):
 
 def main():
     gravar = "--gravar" in sys.argv
-    horas = float(sys.argv[sys.argv.index("--horas") + 1]) if "--horas" in sys.argv else 30
+    horas = float(sys.argv[sys.argv.index("--horas") + 1]) if "--horas" in sys.argv else 48
     chave, segredo, regiao = credenciais()
     agora = dt.datetime.now()
     ini_ms = int((agora - dt.timedelta(hours=horas)).timestamp() * 1000)

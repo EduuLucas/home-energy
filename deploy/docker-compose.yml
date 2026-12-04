@@ -6,6 +6,8 @@ services:
     container_name: energia
     restart: unless-stopped
     env_file: .env
+    environment:
+      TZ: America/Sao_Paulo   # o servidor calcula as janelas de tempo com a hora local das leituras
     volumes:
       - ./data:/data        # readings.csv fica aqui, fora do contêiner
     networks: [web]
