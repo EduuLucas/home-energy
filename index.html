@@ -31,6 +31,18 @@
   header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-end; justify-content:space-between; margin-bottom:16px; }
   h1 { font-size:20px; margin:0; }
   .cloud-note { margin:0 0 12px; padding:10px 14px; border:1px dashed var(--warning); border-radius:8px; color:var(--ink-2); font-size:13px; line-height:1.5; }
+  .nota { margin:0 0 8px; color:var(--ink-2); font-size:12px; }
+  .tarifa { color:var(--ink-2); font-size:13px; display:flex; gap:6px; align-items:center; }
+  .tarifa input { width:78px; background:var(--surface); color:var(--ink); border:1px solid var(--border); border-radius:6px; padding:5px 6px; font:inherit; }
+  .rank { display:flex; flex-direction:column; gap:12px; }
+  .rank-row { display:grid; grid-template-columns:minmax(120px,210px) 1fr minmax(150px,auto); gap:6px 14px; align-items:center; font-size:13px; }
+  .rank-row .bar { height:14px; background:var(--grid); border-radius:0 6px 6px 0; }
+  .rank-row .bar i { display:block; height:100%; border-radius:0 6px 6px 0; min-width:2px; }
+  .rank-row .num { text-align:right; font-variant-numeric:tabular-nums; color:var(--ink-2); }
+  .rank-row .num b { color:var(--ink); font-weight:600; }
+  .rank-row.top .dev-name { font-weight:600; }
+  @media (max-width: 720px) { .rank-row { grid-template-columns:1fr auto; } .rank-row .bar { grid-column:1 / -1; grid-row:2; } }
+  .chart .bar-hit { fill:transparent; cursor:crosshair; }
   .sobre { margin-top:28px; padding:20px 22px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--ink-2); font-size:14px; line-height:1.6; }
   .sobre h2 { color:var(--ink); font-size:16px; margin:0 0 8px; }
   .sobre h3 { color:var(--ink); font-size:14px; margin:16px 0 4px; }
@@ -123,12 +135,32 @@
     <div class="chart" id="chart-total"></div>
   </section>
 
+  <section class="panel" id="ranking">
+    <div class="panel-head">
+      <h2>Quem mais consome</h2>
+      <label class="tarifa">tarifa R$/kWh <input id="tarifa" inputmode="decimal" placeholder="ex.: 0,95" aria-label="Tarifa em reais por kWh"></label>
+    </div>
+    <div class="kpis" id="kpis-rank"></div>
+    <div class="rank" id="rank"></div>
+  </section>
+
+  <section class="panel" id="hourly-panel" hidden>
+    <div class="panel-head"><h2>Potência média por hora do dia</h2><div class="legend" id="legend-hourly"></div></div>
+    <div class="chart" id="chart-hourly"></div>
+  </section>
+
+  <section class="panel" id="daily-panel" hidden>
+    <div class="panel-head"><h2>Consumo por dia (kWh)</h2><div class="legend" id="legend-daily"></div></div>
+    <p class="nota">O primeiro e o último dia da janela podem estar incompletos; períodos sem leitura não entram na conta.</p>
+    <div class="chart" id="chart-daily"></div>
+  </section>
+
   <section class="panel" id="devices">
     <div class="panel-head"><h2>Tomadas</h2></div>
     <div class="list" id="list"></div>
   </section>
-</div>
-<div class="tooltip" id="tooltip" hidden>  <section class="sobre" aria-labelledby="sobre-titulo">
+
+  <section class="sobre" aria-labelledby="sobre-titulo">
     <h2 id="sobre-titulo">Sobre este painel</h2>
     <p>O Home Energy é um projeto pessoal de monitoramento do consumo de energia elétrica de uma residência. Ele acompanha tomadas inteligentes com medição de energia e mostra, em gráficos que se atualizam a cada poucos segundos, quanto cada aparelho está consumindo.</p>
     <h3>O que é exibido</h3>
@@ -139,6 +171,7 @@
   </section>
   <noscript><p class="sobre">Esta página precisa de JavaScript para desenhar os gráficos de consumo.</p></noscript>
 </div>
+<div class="tooltip" id="tooltip" hidden></div>
 
 <script>
 // Cores categóricas fixas (validadas para fundo escuro), atribuídas pela ordem do config.json.
@@ -147,7 +180,7 @@ const REFRESH_MS = 5000;   // recarrega a cada 5 s
 const STALE_MS = 30000;    // sem leitura há 30 s = offline
 const MAX_POINTS = 240;    // pontos por gráfico (janelas longas são agrupadas em médias)
 
-const state = { rows: [], devices: [], minutes: 5, hover: {}, model: null };
+const state = { rows: [], devices: [], minutes: 5, hover: {}, model: null, tarifa: localStorage.getItem("energy:tarifa") || "" };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -222,6 +255,20 @@ function energyKwh(samples) {
   return kwh;
 }
 
+// Mesma integração do kWh, mas separando por chave (ex.: o dia de cada intervalo).
+function energyBy(samples, keyOf) {
+  const out = new Map();
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (a.power == null || b.power == null) continue;
+    const dtH = (b.t - a.t) / 3600000;
+    if (dtH <= 0 || dtH > 1 / 6) continue;
+    const k = keyOf(a.t);
+    out.set(k, (out.get(k) || 0) + ((a.power + b.power) / 2) * dtH / 1000);
+  }
+  return out;
+}
+
 // Monta tudo o que a página mostra a partir das leituras da janela.
 function compute() {
   const windowMs = state.minutes * 60000;
@@ -257,7 +304,9 @@ function compute() {
       if (prev >= 0 && i - prev - 1 <= maxGap) for (let k = prev + 1; k < i; k++) values[k] = values[prev];
       prev = i;
     }
-    return { name, color: colorOf(name), last, online, peak, values, kwh: energyKwh(rows) };
+    const powers = rows.filter(r => r.power != null && r.t >= start).map(r => r.power);
+    const avg = powers.length ? powers.reduce((a, b) => a + b, 0) / powers.length : null;
+    return { name, color: colorOf(name), last, online, peak, avg, values, kwh: energyKwh(rows), rows };
   });
 
   // Potência total por leitura (todas as tomadas são lidas no mesmo instante).
@@ -308,6 +357,116 @@ function renderKpis(m) {
   $("updated").textContent = m.lastT
     ? `Última leitura: ${new Date(m.lastT).toLocaleString("pt-BR")} · atualiza a cada 5 s`
     : `Sem leituras nos últimos ${windowLabel()}. Verifique se o collect.py está rodando.`;
+}
+
+const brl = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const tarifa = () => { const v = parseFloat(String(state.tarifa || "").replace(",", ".")); return v > 0 ? v : null; };
+
+function renderRanking(m) {
+  const t = tarifa();
+  const ord = [...m.devices].sort((a, b) => b.kwh - a.kwh);
+  const top = ord[0] && ord[0].kwh > 0 ? ord[0] : null;
+  const maxPeak = m.devices.filter(d => d.peak != null).sort((a, b) => b.peak - a.peak)[0];
+  const perDay = m.avg != null ? m.avg * 24 / 1000 : null;           // kWh/dia se o ritmo do período continuar
+  const kpi = (id, label, value, unit, sub) =>
+    `<div class="kpi" id="${id}"><div class="label">${label}</div>
+      <div class="value">${value}<span class="unit">${unit}</span></div><div class="sub">${sub}</div></div>`;
+  $("kpis-rank").innerHTML = [
+    kpi("kpi-top", "Maior consumidor", top ? esc(top.name) : "—", "", top ? `${fmt(top.kwh, 3)} kWh · ${fmt(top.share, 1)} % do total` : "sem consumo no período"),
+    kpi("kpi-maxpeak", "Maior pico", maxPeak ? fmt(maxPeak.peak, 1) : "—", "W", maxPeak ? esc(maxPeak.name) : "—"),
+    kpi("kpi-perday", "Projeção por dia", fmt(perDay, 2), "kWh", perDay != null ? `≈ ${fmt(perDay * 30, 1)} kWh em 30 dias` : "—"),
+    kpi("kpi-cost", "Custo estimado", t && perDay != null ? brl(perDay * 30 * t) : "—", t && perDay != null ? "/mês" : "",
+      t ? `${brl(m.kwh * t)} no período` : "informe a tarifa (R$/kWh) acima"),
+  ].join("");
+  const maxKwh = Math.max(...ord.map(d => d.kwh), 1e-9);
+  $("rank").innerHTML = ord.map((d, i) => `<div class="rank-row${i === 0 && top ? " top" : ""}">
+      <span class="dev-name"><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</span>
+      <span class="bar" title="${esc(d.name)}: ${fmt(d.kwh, 3)} kWh"><i style="width:${(d.kwh / maxKwh * 100).toFixed(1)}%;background:${d.color}"></i></span>
+      <span class="num"><b>${fmt(d.kwh, 3)} kWh</b> · ${fmt(d.share, 1)} %${t ? ` · ${brl(d.kwh * t)}` : ""}<br>média ${fmt(d.avg, 1)} W</span>
+    </div>`).join("");
+}
+
+// Barras empilhadas por categoria (hora do dia ou dia do calendário), com tooltip e legenda.
+// cats: [{ label, parts: [{ name, color, value }] }]
+function drawBars(el, opt) {
+  const { cats, unit, decimals } = opt;
+  const W = Math.max(280, el.clientWidth), H = opt.height || 220;
+  const M = { l: 56, r: 8, t: 10, b: 24 };
+  const iw = W - M.l - M.r, ih = H - M.t - M.b;
+  const totals = cats.map(c => c.parts.reduce((a, p) => a + p.value, 0));
+  const sc = niceScale(Math.max(...totals, 0));
+  const band = iw / cats.length, bw = Math.min(40, band * 0.7);
+  const y = v => M.t + ih - v / sc.top * ih;
+  const td = sc.top < 5 ? 2 : sc.top < 50 ? 1 : 0;
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(opt.label)}">`;
+  for (const v of sc.ticks) {
+    svg += `<line class="${v === 0 ? "baseline" : "gridline"}" x1="${M.l}" x2="${W - M.r}" y1="${y(v)}" y2="${y(v)}"/>`;
+    svg += `<text class="tick" x="${M.l - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v, td)} ${unit}</text>`;
+  }
+  const every = Math.ceil(cats.length / Math.max(1, Math.floor(iw / 38)));
+  cats.forEach((c, i) => {
+    const x0 = M.l + band * i + (band - bw) / 2;
+    let acc = 0;
+    for (const p of c.parts) {
+      if (!(p.value > 0)) continue;
+      svg += `<rect class="band" fill="${p.color}" x="${x0.toFixed(1)}" y="${y(acc + p.value).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(acc) - y(acc + p.value)).toFixed(1)}"/>`;
+      acc += p.value;
+    }
+    if (i % every === 0) svg += `<text class="tick" x="${(M.l + band * (i + 0.5)).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(c.label)}</text>`;
+    svg += `<rect class="bar-hit" data-i="${i}" x="${(M.l + band * i).toFixed(1)}" y="${M.t}" width="${band.toFixed(1)}" height="${ih}"/>`;
+  });
+  el.innerHTML = svg + "</svg>";
+
+  const tt = $("tooltip");
+  const show = (i, cx, cy) => {
+    const c = cats[i];
+    const rows = c.parts.filter(p => p.value > 0).map(p =>
+      `<div class="tt-row"><span class="dev-name"><i class="swatch" style="background:${p.color}"></i>${esc(p.name)}</span><b>${fmt(p.value, decimals)} ${unit}</b></div>`).join("");
+    tt.innerHTML = `<div class="tt-time">${esc(c.tooltipLabel || c.label)}</div>${rows || "<div class='tt-time'>sem dados</div>"}` +
+      `<div class="tt-row tt-total"><span>Total</span><b>${fmt(totals[i], decimals)} ${unit}</b></div>`;
+    tt.hidden = false;
+    const w = tt.offsetWidth, h = tt.offsetHeight;
+    tt.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, cx + 14)) + "px";
+    tt.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, cy - h - 10)) + "px";
+  };
+  el.querySelectorAll(".bar-hit").forEach(r => {
+    r.addEventListener("pointermove", ev => { state.hover = { id: opt.id, i: +r.dataset.i, cx: ev.clientX, cy: ev.clientY }; show(+r.dataset.i, ev.clientX, ev.clientY); });
+    r.addEventListener("pointerleave", () => { state.hover = {}; tt.hidden = true; });
+  });
+  if (state.hover.id === opt.id && state.hover.i < cats.length) show(state.hover.i, state.hover.cx, state.hover.cy);
+}
+
+function renderTimeProfiles(m) {
+  const legend = m.devices.map(d => `<span><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</span>`).join("");
+  // Potência média por hora do dia (só faz sentido com pelo menos 6 h de janela).
+  const showHourly = state.minutes >= 360;
+  $("hourly-panel").hidden = !showHourly;
+  if (showHourly) {
+    $("legend-hourly").innerHTML = legend;
+    const cats = Array.from({ length: 24 }, (_, h) => ({
+      label: `${h}h`, tooltipLabel: `${String(h).padStart(2, "0")}:00 – ${String(h).padStart(2, "0")}:59`,
+      parts: m.devices.map(d => {
+        const v = d.rows.filter(r => r.t >= m.start && r.power != null && new Date(r.t).getHours() === h).map(r => r.power);
+        return { name: d.name, color: d.color, value: v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0 };
+      }),
+    }));
+    drawBars($("chart-hourly"), { id: "hourly", cats, unit: "W", decimals: 1, label: "Potência média por hora do dia" });
+  }
+  // Consumo por dia (janelas de mais de 24 h).
+  const showDaily = state.minutes > 1440;
+  $("daily-panel").hidden = !showDaily;
+  if (showDaily) {
+    $("legend-daily").innerHTML = legend;
+    const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const perDev = m.devices.map(d => energyBy(d.rows.filter(r => r.t >= m.start), dayKey));
+    const keys = [...new Set(perDev.flatMap(x => [...x.keys()]))].sort();
+    const cats = keys.map(k => ({
+      label: `${k.slice(8)}/${k.slice(5, 7)}`, tooltipLabel: `${k.slice(8)}/${k.slice(5, 7)}/${k.slice(0, 4)}`,
+      parts: m.devices.map((d, i) => ({ name: d.name, color: d.color, value: perDev[i].get(k) || 0 })),
+    }));
+    if (cats.length) drawBars($("chart-daily"), { id: "daily", cats, unit: "kWh", decimals: 3, label: "Consumo por dia" });
+    else $("chart-daily").innerHTML = `<div class="empty">Sem dados no período.</div>`;
+  }
 }
 
 function renderLegend(m) {
@@ -474,9 +633,11 @@ function render() {
   if (!state.hover.id) $("tooltip").hidden = true;
   renderCloudNote(m);
   renderKpis(m);
+  renderRanking(m);
   renderLegend(m);
   drawChart($("chart-total"), { id: "total", model: m, series: m.devices, stacked: true, height: 260, xticks: 5 });
   renderList(m);
+  renderTimeProfiles(m);
 }
 
 function setWindow(minutes) {
@@ -490,6 +651,13 @@ function setWindow(minutes) {
 $("ranges").addEventListener("click", e => { if (e.target.dataset.min) setWindow(+e.target.dataset.min); });
 $("apply").addEventListener("click", () => setWindow(+$("custom").value));
 $("custom").addEventListener("keydown", e => { if (e.key === "Enter") setWindow(+e.target.value); });
+
+$("tarifa").value = state.tarifa;
+$("tarifa").addEventListener("input", e => {
+  state.tarifa = e.target.value;
+  localStorage.setItem("energy:tarifa", state.tarifa);
+  if (state.model) renderRanking(state.model);
+});
 
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
