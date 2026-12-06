@@ -146,6 +146,17 @@
         <button data-min="1440">24 h</button>
         <button data-min="4320">3 dias</button>
         <button data-min="10080">7 dias</button>
+        <label class="custom">últimos <input id="rank-custom" type="number" min="1" step="any" placeholder="qtd" aria-label="Quantidade de tempo da análise">
+          <select id="rank-unit" aria-label="Unidade de tempo da análise">
+            <option value="1">min</option><option value="60">horas</option><option value="1440">dias</option>
+          </select>
+          <button id="rank-apply" type="button">aplicar</button></label>
+      </div>
+    </div>
+    <div class="panel-head" style="margin-bottom:12px">
+      <p class="nota" style="margin:0" id="rank-limite">O servidor consulta até 7 dias por vez.</p>
+      <div class="ranges">
+        <label class="tarifa">prever para <input id="previsao" type="number" min="1" max="365" step="1" aria-label="Quantos dias prever"> dias</label>
         <label class="tarifa">tarifa R$/kWh <input id="tarifa" inputmode="decimal" placeholder="ex.: 0,95" aria-label="Tarifa em reais por kWh"></label>
       </div>
     </div>
@@ -191,7 +202,8 @@ const STALE_MS = 30000;    // sem leitura há 30 s = offline
 const MAX_POINTS = 240;    // pontos por gráfico (janelas longas são agrupadas em médias)
 
 const state = { rows: [], devices: [], minutes: 5, hover: {}, model: null, tarifa: localStorage.getItem("energy:tarifa") || "",
-  rank: { minutes: +localStorage.getItem("energy:rankMin") || 1440, rows: [], model: null } };
+  rank: { minutes: +localStorage.getItem("energy:rankMin") || 1440, rows: [], model: null },
+  previsao: Math.min(365, +localStorage.getItem("energy:previsaoDias") || 30) };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -387,6 +399,7 @@ function renderRanking(m) {
   const ord = [...m.devices].sort((a, b) => b.kwh - a.kwh);
   const top = ord[0] && ord[0].kwh > 0 ? ord[0] : null;
   const maxPeak = m.devices.filter(d => d.peak != null).sort((a, b) => b.peak - a.peak)[0];
+  const N = state.previsao;
   const perDay = m.avg != null ? m.avg * 24 / 1000 : null;           // kWh/dia se o ritmo do período continuar
   const kpi = (id, label, value, unit, sub) =>
     `<div class="kpi" id="${id}"><div class="label">${label}</div>
@@ -394,15 +407,15 @@ function renderRanking(m) {
   $("kpis-rank").innerHTML = [
     kpi("kpi-top", "Maior consumidor", top ? esc(top.name) : "—", "", top ? `${fmt(top.kwh, 3)} kWh · ${fmt(top.share, 1)} % do total` : "sem consumo no período"),
     kpi("kpi-maxpeak", "Maior pico", maxPeak ? fmt(maxPeak.peak, 1) : "—", "W", maxPeak ? esc(maxPeak.name) : "—"),
-    kpi("kpi-perday", "Projeção por dia", fmt(perDay, 2), "kWh", perDay != null ? `≈ ${fmt(perDay * 30, 1)} kWh em 30 dias` : "—"),
-    kpi("kpi-cost", "Custo estimado", t && perDay != null ? brl(perDay * 30 * t) : "—", t && perDay != null ? "/mês" : "",
+    kpi("kpi-perday", `Previsão para ${N} ${N === 1 ? "dia" : "dias"}`, perDay != null ? fmt(perDay * N, N >= 10 ? 1 : 2) : "—", "kWh", perDay != null ? `≈ ${fmt(perDay, 2)} kWh por dia, no ritmo do período` : "—"),
+    kpi("kpi-cost", `Custo previsto em ${N} ${N === 1 ? "dia" : "dias"}`, t && perDay != null ? brl(perDay * N * t) : "—", "",
       t ? `${brl(m.kwh * t)} no período` : "informe a tarifa (R$/kWh) acima"),
   ].join("");
   const maxKwh = Math.max(...ord.map(d => d.kwh), 1e-9);
   $("rank").innerHTML = ord.map((d, i) => `<div class="rank-row${i === 0 && top ? " top" : ""}" data-i="${i}">
       <span class="dev-name"><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</span>
       <span class="bar"><i style="width:${(d.kwh / maxKwh * 100).toFixed(1)}%;background:${d.color}"></i></span>
-      <span class="num"><b>${fmt(d.kwh, 3)} kWh</b> · ${fmt(d.share, 1)} %${t ? ` · ${brl(d.kwh * t)}` : ""}<br>média ${fmt(d.avg, 1)} W</span>
+      <span class="num"><b>${fmt(d.kwh, 3)} kWh</b> · ${fmt(d.share, 1)} %${t ? ` · ${brl(d.kwh * t)}` : ""}<br>média ${fmt(d.avg, 1)} W · prev. ${N} d: ${fmt(d.avg != null ? d.avg * 24 * N / 1000 : null, N >= 10 ? 1 : 2)} kWh${t && d.avg != null ? ` (${brl(d.avg * 24 * N / 1000 * t)})` : ""}</span>
     </div>`).join("");
 
   // Tooltip do ranking: mostra o período escolhido no filtro de tempo e os detalhes da tomada.
@@ -414,6 +427,7 @@ function renderRanking(m) {
       <div class="tt-row"><span class="dev-name"><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</span></div>` +
       row("Consumo", `${fmt(d.kwh, 3)} kWh`) + row("Participação", `${fmt(d.share, 1)} %`) +
       row("Potência média", `${fmt(d.avg, 1)} W`) + row("Pico", `${fmt(d.peak, 1)} W`) +
+      row(`Previsão ${N} ${N === 1 ? "dia" : "dias"}`, `${fmt(d.avg != null ? d.avg * 24 * N / 1000 : null, 2)} kWh`) +
       (t ? row("Custo no período", brl(d.kwh * t)) : "");
     tt.hidden = false;
     const w = tt.offsetWidth, h = tt.offsetHeight;
@@ -709,10 +723,25 @@ async function loadRank() {
   } catch (err) { /* o erro de conexão já aparece no topo */ }
 }
 
+const MAX_MIN = 10080;   // limite do servidor: 7 dias por consulta
+
+// Destaca o botão do período e, se não houver botão para ele (ex.: 36 h, 5 dias), mostra-o no campo livre.
+function syncRankUi() {
+  const minutes = state.rank.minutes;
+  document.querySelectorAll("#rank-ranges button[data-min]").forEach(b => b.classList.toggle("on", +b.dataset.min === minutes));
+  const preset = [...document.querySelectorAll("#rank-ranges button[data-min]")].some(b => +b.dataset.min === minutes);
+  if (preset) { $("rank-custom").value = ""; return; }
+  const un = minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1;
+  $("rank-unit").value = String(un);
+  $("rank-custom").value = String(minutes / un);
+}
+
 function setRankWindow(minutes) {
+  if (!(minutes >= 1)) return;
+  minutes = Math.min(MAX_MIN, Math.max(1, Math.round(minutes)));
   state.rank.minutes = minutes;
+  syncRankUi();
   localStorage.setItem("energy:rankMin", String(minutes));
-  document.querySelectorAll("#rank-ranges button").forEach(b => b.classList.toggle("on", +b.dataset.min === minutes));
   loadRank();
 }
 
@@ -729,7 +758,24 @@ $("apply").addEventListener("click", () => setWindow(+$("custom").value));
 $("custom").addEventListener("keydown", e => { if (e.key === "Enter") setWindow(+e.target.value); });
 
 $("rank-ranges").addEventListener("click", e => { if (e.target.dataset.min) setRankWindow(+e.target.dataset.min); });
-document.querySelectorAll("#rank-ranges button").forEach(b => b.classList.toggle("on", +b.dataset.min === state.rank.minutes));
+syncRankUi();
+function applyRankCustom() {
+  const q = parseFloat($("rank-custom").value), un = +$("rank-unit").value;
+  if (!(q > 0)) return;
+  if (q * un > MAX_MIN) $("rank-limite").textContent = "O servidor consulta no máximo 7 dias por vez; usei 7 dias.";
+  else $("rank-limite").textContent = "O servidor consulta até 7 dias por vez.";
+  setRankWindow(q * un);
+}
+$("rank-apply").addEventListener("click", applyRankCustom);
+$("rank-custom").addEventListener("keydown", e => { if (e.key === "Enter") applyRankCustom(); });
+$("previsao").value = state.previsao;
+$("previsao").addEventListener("input", e => {
+  const v = Math.floor(+e.target.value);
+  if (!(v >= 1)) return;
+  state.previsao = Math.min(365, v);
+  localStorage.setItem("energy:previsaoDias", String(state.previsao));
+  if (state.rank.model) renderRanking(state.rank.model);
+});
 $("tarifa").value = state.tarifa;
 $("tarifa").addEventListener("input", e => {
   state.tarifa = e.target.value;
