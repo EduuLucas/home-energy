@@ -165,6 +165,18 @@
     <div class="rank" id="rank"></div>
   </section>
 
+  <section class="panel" id="simulador">
+    <div class="panel-head">
+      <h2>E se…? Simulador de uso <span class="periodo rank-period"></span></h2>
+      <div class="ranges">
+        <label class="tarifa">tomada <select id="sim-dev" aria-label="Tomada a simular"></select></label>
+        <label class="tarifa">ligada por <input id="sim-horas" type="number" min="0.5" max="24" step="0.5" aria-label="Horas ligada no dia"> h no dia</label>
+      </div>
+    </div>
+    <div class="kpis" id="kpis-sim"></div>
+    <p class="nota" id="sim-base"></p>
+  </section>
+
   <section class="panel" id="hourly-panel" hidden>
     <div class="panel-head"><h2>Potência média por hora do dia <span class="periodo rank-period"></span></h2><div class="legend" id="legend-hourly"></div></div>
     <div class="chart" id="chart-hourly"></div>
@@ -203,7 +215,8 @@ const MAX_POINTS = 240;    // pontos por gráfico (janelas longas são agrupadas
 
 const state = { rows: [], devices: [], minutes: 5, hover: {}, model: null, tarifa: localStorage.getItem("energy:tarifa") || "",
   rank: { minutes: +localStorage.getItem("energy:rankMin") || 1440, rows: [], model: null },
-  previsao: Math.min(365, +localStorage.getItem("energy:previsaoDias") || 30) };
+  previsao: Math.min(365, +localStorage.getItem("energy:previsaoDias") || 30),
+  simHoras: Math.min(24, +localStorage.getItem("energy:simHoras") || 24) };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -491,6 +504,52 @@ function drawBars(el, opt) {
   if (state.hover.id === opt.id && state.hover.i < cats.length) show(state.hover.i, state.hover.cx, state.hover.cy);
 }
 
+// Simulador: "se a tomada ficasse ligada H horas por dia, quanto gastaria?" e "sem ela, quanto economizaria?".
+// Base: o que a própria tomada fez no período escolhido na análise (potência quando ligada e média diária).
+function renderSimulador(m) {
+  const sel = $("sim-dev");
+  if (sel.options.length !== m.devices.length || m.devices.some((d, i) => sel.options[i].value !== d.name)) {
+    sel.innerHTML = m.devices.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("");
+    const saved = localStorage.getItem("energy:simDev");
+    const guess = m.devices.find(d => d.name === saved) || m.devices.find(d => /ar.?cond|clima|split/i.test(d.name))
+      || [...m.devices].sort((a, b) => b.kwh - a.kwh)[0];
+    if (guess) sel.value = guess.name;
+  }
+  const d = m.devices.find(x => x.name === sel.value);
+  const out = $("kpis-sim"), base = $("sim-base");
+  if (!d) { out.innerHTML = ""; base.textContent = ""; return; }
+  const H = state.simHoras, t = tarifa();
+  const amostras = d.rows.filter(r => r.t >= m.start && r.power != null).map(r => r.power);
+  const limiar = Math.max(10, 0.15 * (d.peak || 0));               // abaixo disso a tomada está em espera/desligada
+  const ligadas = amostras.filter(w => w >= limiar);
+  if (!ligadas.length) {
+    out.innerHTML = `<div class="empty" style="grid-column:1/-1">Não há leituras de "${esc(d.name)}" ligada neste período para basear a simulação. Escolha um período maior.</div>`;
+    base.textContent = "";
+    return;
+  }
+  const potLigada = ligadas.reduce((a, b) => a + b, 0) / ligadas.length;         // W médios quando em uso
+  const diaMedio = d.avg * 24 / 1000;                                             // kWh/dia no seu uso real do período
+  const diaLigada = potLigada * H / 1000;                                         // kWh/dia ligada H horas
+  const casaSem = m.devices.filter(x => x !== d).reduce((a, x) => a + (x.avg != null ? x.avg * 24 / 1000 : 0), 0);
+  const diff = diaLigada - diaMedio;
+  const money = kwh => (t ? ` · ${brl(kwh * t)}` : "");
+  const kpi = (label, value, sub) => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+  const nome = esc(d.name);
+  out.innerHTML = [
+    kpi(`Dia com ${nome} ligada ${fmt(H, H % 1 ? 1 : 0)} h`, `${t ? brl(diaLigada * t) : fmt(diaLigada, 2) + " kWh"}`,
+      `${fmt(diaLigada, 2)} kWh${t ? "" : " · informe a tarifa para ver em R$"}<br>≈ ${t ? brl(diaLigada * 30 * t) : fmt(diaLigada * 30, 1) + " kWh"} em 30 dias`),
+    kpi(`Dia sem ${nome}: economia vs. seu dia médio`, `${t ? brl(diaMedio * t) : fmt(diaMedio, 2) + " kWh"}`,
+      `${fmt(diaMedio, 2)} kWh que ela gasta por dia, em média<br>≈ ${t ? brl(diaMedio * 30 * t) : fmt(diaMedio * 30, 1) + " kWh"} em 30 dias`),
+    kpi(`Ligada ${fmt(H, H % 1 ? 1 : 0)} h vs. seu dia médio`, `${diff >= 0 ? "+" : "−"}${t ? brl(Math.abs(diff) * t) : fmt(Math.abs(diff), 2) + " kWh"}`,
+      `${diff >= 0 ? "a mais" : "a menos"} que num dia comum (${fmt(Math.abs(diff), 2)} kWh)<br>≈ ${t ? brl(Math.abs(diff) * 30 * t) : fmt(Math.abs(diff) * 30, 1) + " kWh"} em 30 dias`),
+    kpi("Casa inteira em um dia", `${fmt(casaSem + diaLigada, 2)} <span class="unit">kWh</span>`,
+      `com ${nome}: ${fmt(casaSem + diaLigada, 2)} kWh${money(casaSem + diaLigada)}<br>sem: ${fmt(casaSem, 2)} kWh${money(casaSem)}`),
+  ].join("");
+  base.textContent = `Base: leituras do período escolhido. "Ligada" = leituras acima de ${fmt(limiar, 0)} W; nessas leituras a tomada consumiu em média ${fmt(potLigada, 0)} W ` +
+    `e ficou ligada ${fmt(ligadas.length / amostras.length * 100, 0)} % do tempo. Os demais aparelhos entram pela média diária do período. É uma estimativa: ` +
+    `o consumo real depende da temperatura, do uso e do aparelho.` + (t ? "" : " Informe a tarifa (R$/kWh) na seção acima para ver os valores em reais.");
+}
+
 function renderTimeProfiles(m) {
   const legend = m.devices.map(d => `<span><i class="swatch" style="background:${d.color}"></i>${esc(d.name)}</span>`).join("");
   // Potência média por hora do dia (só faz sentido com pelo menos 6 h de janela).
@@ -699,6 +758,7 @@ function renderAnalysis() {
   const m = state.rank.model;
   if (!m) return;
   renderRanking(m);
+  renderSimulador(m);
   renderTimeProfiles(m);
   const faixas = cloudRanges(state.rank.rows.filter(r => r.t >= m.start && r.t <= m.end));
   $("cloud-note-rank").hidden = faixas.length === 0;
@@ -776,11 +836,23 @@ $("previsao").addEventListener("input", e => {
   localStorage.setItem("energy:previsaoDias", String(state.previsao));
   if (state.rank.model) renderRanking(state.rank.model);
 });
+$("sim-horas").value = state.simHoras;
+$("sim-horas").addEventListener("input", e => {
+  const v = +e.target.value;
+  if (!(v > 0)) return;
+  state.simHoras = Math.min(24, v);
+  localStorage.setItem("energy:simHoras", String(state.simHoras));
+  if (state.rank.model) renderSimulador(state.rank.model);
+});
+$("sim-dev").addEventListener("change", e => {
+  localStorage.setItem("energy:simDev", e.target.value);
+  if (state.rank.model) renderSimulador(state.rank.model);
+});
 $("tarifa").value = state.tarifa;
 $("tarifa").addEventListener("input", e => {
   state.tarifa = e.target.value;
   localStorage.setItem("energy:tarifa", state.tarifa);
-  if (state.rank.model) renderRanking(state.rank.model);
+  if (state.rank.model) { renderRanking(state.rank.model); renderSimulador(state.rank.model); }
 });
 
 let resizeTimer;
