@@ -105,6 +105,39 @@
   .tooltip .tt-row { display:flex; align-items:center; gap:6px; justify-content:space-between; margin-top:3px; }
   .tooltip .tt-row b { font-weight:600; font-variant-numeric:tabular-nums; margin-left:12px; }
   .tooltip .tt-total { border-top:1px solid var(--grid); margin-top:6px; padding-top:5px; }
+
+  /* Celulares (ex.: iPhone 13, 390 px): números e cartões menores, sem estourar as caixas */
+  @media (max-width: 600px) {
+    .wrap { padding:12px 12px 24px; }
+    h1 { font-size:17px; }
+    .updated { font-size:12px; }
+    .panel { padding:12px; }
+    .panel-head h2 { font-size:14px; }
+    .periodo { display:block; margin:2px 0 0; }
+    .kpis { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+    #kpis-sim { grid-template-columns:minmax(0, 1fr); }
+    #kpi-top, #kpi-cost, #kpi-online { grid-column:1 / -1; }
+    .kpi { padding:10px 12px; min-width:0; }
+    .label { font-size:10.5px; }
+    .value { font-size:21px; line-height:1.15; margin-top:4px; overflow-wrap:anywhere; }
+    .value .unit { font-size:12px; }
+    .kpi .sub { font-size:11px; overflow-wrap:anywhere; }
+    .ranges { gap:5px; }
+    .ranges button { padding:8px 11px; }
+    .custom { margin-left:0; flex-wrap:wrap; }
+    .tarifa { flex-wrap:wrap; }
+    .ranges input, .tarifa input, .ranges select, .tarifa select { font-size:16px; }   /* 16 px: o iOS não dá zoom ao tocar */
+    .tarifa select { max-width:100%; }
+    .rank-row { grid-template-columns:minmax(0, 1fr); gap:3px; }
+    .rank-row .bar { grid-row:auto; grid-column:auto; }
+    .rank-row .num { text-align:left; font-size:12px; }
+    .dev { grid-template-columns:minmax(0, 1fr); gap:8px; padding:12px 0; }
+    .dev-power { font-size:22px; margin:4px 0 8px; }
+    .metrics { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+    .metrics dd { font-size:13px; }
+    .tooltip { max-width:calc(100vw - 16px); }
+    .sobre { padding:14px; }
+  }
 </style>
 </head>
 <body>
